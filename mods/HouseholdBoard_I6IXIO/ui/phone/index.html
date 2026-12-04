@@ -11,6 +11,10 @@
    it breaks inzoi.view.hover() / setHover() and leaks wheel/click input to the game camera. */
 html, body { width: 100%; height: 100%; background: transparent; overflow: hidden;
              font-family: var(--inzoi-font-ui); font-size: 16px; color: #f5f5f7; }
+/* cohtml 3.1 does not break lines between CJK characters and has no word-break: without this every
+   Chinese paragraph runs past the edge of its box. overflow-wrap is supported (measured in game);
+   it is set on every element rather than left to inheritance. */
+* { overflow-wrap: anywhere; }
 /* Form controls do not reliably inherit the font in the game UI and fall back to a Latin-only
    face (CJK shows as boxes), so the UI font is set on them directly. */
 button, input, select, textarea { font-family: var(--inzoi-font-ui); font-size: inherit; color: inherit; }
@@ -2064,8 +2068,10 @@ button, input, select, textarea { font-family: var(--inzoi-font-ui); font-size: 
 .sms-row { display: flex; margin-top: 10px; }
 .sms-row.join { margin-top: 2px; }
 .sms-row.mine { justify-content: flex-end; }
-.sms-bubble { max-width: 75%; padding: 7px 12px; border-radius: 18px; font-size: 16px; line-height: 1.38;
-              word-wrap: break-word; overflow-wrap: break-word; }
+/* A flex item will not shrink below its longest unbroken run, and to cohtml a Chinese text is one
+   run: without min-width the bubble runs off screen. */
+.sms-bubble { min-width: 0; max-width: 75%; padding: 7px 12px; border-radius: 18px; font-size: 16px; line-height: 1.38;
+              overflow-wrap: anywhere; }
 /* Game time of each message, beside its bubble on the inner side. */
 .sms-time { flex-shrink: 0; align-self: flex-end; margin: 0 6px 2px 6px; font-size: 10px; color: #8e8e93; white-space: nowrap; }
 .sms-row.mine .sms-bubble { background: #0A84FF; color: #ffffff; }
@@ -3211,6 +3217,7 @@ button, input, select, textarea { font-family: var(--inzoi-font-ui); font-size: 
 /* Settings > Language (01-lang.js) */
 .st-ic-language { background-color: #0A84FF; background-image: linear-gradient(180deg, #4BA3FF 0%, #0A84FF 100%); }
 .st-ic-study { background-color: #FF9500; background-image: linear-gradient(180deg, #FFB340 0%, #FF9500 100%); }
+.st-ic-heartset { background-color: #FF375F; background-image: linear-gradient(180deg, #FF6B8A 0%, #FF375F 100%); }
 .st-section { margin-bottom: 4px; font-weight: bold; }
 .st-level { align-items: flex-start; }
 .st-level.off { opacity: 0.45; }

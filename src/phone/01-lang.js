@@ -68,6 +68,16 @@
         '成绩': { en: 'Grades' },
         '成长册': { en: 'Booklets' },
         '雅思学习': { en: 'IELTS Study' },
+        '家人心事': { en: 'Family Stories' },
+        '只在问起时': { en: 'When Asked' },
+        '心事': { en: 'Stories' },
+        '主动提起': { en: 'Bring It Up' },
+        '开启后，家人会有自己的心事：一个目标、一个秘密、一个麻烦或者给你的惊喜，在接下来几天的聊天里慢慢展开。关掉后家人不再有新的心事，正在进行的心事会停在原处、不会过期，重新打开后接着往下走。': {
+            en: 'With this on, your family have stories of their own: a goal, a secret, some trouble or a surprise for you, unfolding through the chat over a few days. Off, no new stories start; a running one waits where it is without running out, and goes on when you switch this back on.' },
+        '开启时，家人会在聊天里自己流露心事，偶尔会把话题带过去。关掉后家人只聊你在聊的事，心事藏在心里，只有你问起「最近怎么了」「有什么心事」时才会说；没人问的心事过期了也不会怪你。': {
+            en: 'On, your family let their stories show in the chat by themselves and now and then steer the talk to them. Off, they keep to what you are talking about and only tell you when you ask what is on their mind; a story nobody asked about leaves no hard feelings when it runs out.' },
+        '心事在手机的「设置 > 家人心事」里关掉了。重新打开后，进行中的心事会接着往下走。': {
+            en: 'Family stories are switched off in Settings > Family Stories. Switch them back on and a running story goes on from where it was.' },
         '雅思考试': { en: 'IELTS Exam' },
         '纪念与信任': { en: 'Memories & Trust' },
         '发起申请': { en: 'New Request' },

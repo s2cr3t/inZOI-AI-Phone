@@ -136,7 +136,7 @@
     ];
     // The installed apps in order, kept by the app registry (registerApp, appsRebuild).
     var APPS = [];
-    var TITLES = { family: 'My Home', bonds: 'Bonds', oa: 'OA', time: 'Time', jobs: 'Jobs', freelance: 'Freelance', texts: 'Texts', messages: 'Messages', chat: 'Chat', persona: 'Persona', moments: 'Moments', ai: 'AI', settings: 'Settings', sounds: 'Sounds', wallpaper: 'Wallpaper', study: '雅思学习', scexam: '雅思考试', booklet: '成长册', bookread: '成长册' };
+    var TITLES = { family: 'My Home', bonds: 'Bonds', oa: 'OA', time: 'Time', jobs: 'Jobs', freelance: 'Freelance', texts: 'Texts', messages: 'Messages', chat: 'Chat', persona: 'Persona', moments: 'Moments', ai: 'AI', settings: 'Settings', sounds: 'Sounds', wallpaper: 'Wallpaper', study: '雅思学习', heartset: '家人心事', scexam: '雅思考试', booklet: '成长册', bookread: '成长册' };
     // Mailbox on disk, one folder per conversation:
     //   <mod>/ui/phone/sms/<playerId>-<contactId>/{outbox,inbox,seen,status}.cfg
     // The phone writes outbox (the person you are playing) and seen. The contact's replies go
@@ -797,6 +797,16 @@
         '成绩': { en: 'Grades' },
         '成长册': { en: 'Booklets' },
         '雅思学习': { en: 'IELTS Study' },
+        '家人心事': { en: 'Family Stories' },
+        '只在问起时': { en: 'When Asked' },
+        '心事': { en: 'Stories' },
+        '主动提起': { en: 'Bring It Up' },
+        '开启后，家人会有自己的心事：一个目标、一个秘密、一个麻烦或者给你的惊喜，在接下来几天的聊天里慢慢展开。关掉后家人不再有新的心事，正在进行的心事会停在原处、不会过期，重新打开后接着往下走。': {
+            en: 'With this on, your family have stories of their own: a goal, a secret, some trouble or a surprise for you, unfolding through the chat over a few days. Off, no new stories start; a running one waits where it is without running out, and goes on when you switch this back on.' },
+        '开启时，家人会在聊天里自己流露心事，偶尔会把话题带过去。关掉后家人只聊你在聊的事，心事藏在心里，只有你问起「最近怎么了」「有什么心事」时才会说；没人问的心事过期了也不会怪你。': {
+            en: 'On, your family let their stories show in the chat by themselves and now and then steer the talk to them. Off, they keep to what you are talking about and only tell you when you ask what is on their mind; a story nobody asked about leaves no hard feelings when it runs out.' },
+        '心事在手机的「设置 > 家人心事」里关掉了。重新打开后，进行中的心事会接着往下走。': {
+            en: 'Family stories are switched off in Settings > Family Stories. Switch them back on and a running story goes on from where it was.' },
         '雅思考试': { en: 'IELTS Exam' },
         '纪念与信任': { en: 'Memories & Trust' },
         '发起申请': { en: 'New Request' },
@@ -3443,11 +3453,16 @@
         return c;
     }
 
+    // Why the stories are off: the player's switch in Settings > 家人心事, or the service's config.
+    function stOffText(board) {
+        return board.off === 'phone' ? L('心事在手机的「设置 > 家人心事」里关掉了。重新打开后，进行中的心事会接着往下走。') : '心事在 AI 手机服务的设置里关掉了。';
+    }
+
     function renderStoryKeep(data) {
         var wrap = node('div');
         wrap.appendChild(subHeader('stkeep', '纪念与信任'));
         var why = !data.board ? 'AI 手机服务还没有写出心事。打开 AI 页面确认服务在运行，然后和家人聊几句。'
-            : data.board.enabled === false ? '心事在 AI 手机服务的设置里关掉了。'
+            : data.board.enabled === false ? stOffText(data.board)
             : data.board.rewards === false ? '心事的奖励在 AI 手机服务的设置里关掉了。' : '';
         if (why) {
             var none = card();
@@ -3526,7 +3541,14 @@
         }
         if (data.board.enabled === false) {
             var off = card();
-            off.appendChild(node('div', 'ph-empty', '心事在 AI 手机服务的设置里关掉了。'));
+            off.appendChild(node('div', 'ph-empty', stOffText(data.board)));
+            if (data.board.off === 'phone') {
+                var go = off.appendChild(node('div', 'ph-caption', L('家人心事') + ' \u203A'));
+                onTap(go, function (e) {
+                    e.stopPropagation();
+                    open('heartset');
+                });
+            }
             wrap.appendChild(off);
             return wrap;
         }
@@ -13417,10 +13439,16 @@
     var SETTINGS_SWITCH_MS = 200;
 
     function loadSettings() {
-        return Promise.all([soft(getEnv()), soft(loadStudySettings())]).then(function (r) { return { env: r[0] && !r[0].error ? r[0] : null }; });
+        return Promise.all([soft(getEnv()), soft(loadStudySettings()), soft(loadHeartSettingsCfg())]).then(function (r) { return { env: r[0] && !r[0].error ? r[0] : null }; });
     }
 
     function settingsRedraw() {
+        if (current === 'heartset') {
+            var held = wf.content.scrollTop;
+            show(renderHeartSettings({}));
+            wf.content.scrollTop = held;
+            return;
+        }
         if (current === 'study') {
             var at = wf.content.scrollTop;
             show(renderStudy({}));
@@ -13446,6 +13474,8 @@
         } else if (id === 'study') {
             glyphPath(svg, 'M4 5.2C6.6 4.4 9.4 4.6 12 6c2.6-1.4 5.4-1.6 8-.8v13c-2.6-.8-5.4-.6-8 .8-2.6-1.4-5.4-1.6-8-.8v-13z', '#ffffff');
             glyphPath(svg, 'M11.3 6.8h1.4v11.4h-1.4z', '#FF9500');
+        } else if (id === 'heartset') {
+            glyphPath(svg, 'M12 20.3l-1.3-1.2C6 14.9 3 12.2 3 8.9 3 6.2 5.1 4.1 7.8 4.1c1.5 0 3 .7 4.2 1.9 1.2-1.2 2.7-1.9 4.2-1.9 2.7 0 4.8 2.1 4.8 4.8 0 3.3-3 6-7.7 10.2L12 20.3z', '#ffffff');
         } else if (id === 'sounds') {
             glyphPath(svg, 'M4 9.2h3.4L12 5v14l-4.6-4.2H4c-.6 0-1-.4-1-1v-3.6c0-.6.4-1 1-1z');
             glyphPath(svg, 'M15.2 8.4c1 .9 1.6 2.2 1.6 3.6s-.6 2.7-1.6 3.6l-1.1-1.1c.7-.6 1.1-1.5 1.1-2.5s-.4-1.9-1.1-2.5l1.1-1.1zM17.6 6c1.6 1.5 2.6 3.6 2.6 6s-1 4.5-2.6 6l-1.1-1.1c1.3-1.2 2.1-3 2.1-4.9s-.8-3.7-2.1-4.9L17.6 6z');
@@ -13481,6 +13511,7 @@
         list.appendChild(settingsNavRow('sounds', s.enabled ? s.volume + '%' : L('Off')));
         list.appendChild(settingsNavRow('wallpaper', wallActive().label));
         list.appendChild(settingsNavRow('study', studySettings.enabled ? STUDY_LEVELS[studySettings.level - 1].short : L('关')));
+        list.appendChild(settingsNavRow('heartset', !heartSettings.enabled ? L('关') : heartSettings.proactive ? L('On') : L('只在问起时')));
         wrap.appendChild(list);
         return wrap;
     }
@@ -13569,6 +13600,48 @@
         });
         lv.appendChild(node('div', 'ai-hint', '题目和讲解都是按雅思的题型、难度原创的，不是官方真题。只对在地图上有学校的高中生生效，课要由班主任在教室里上。'));
         wrap.appendChild(lv);
+        return wrap;
+    }
+
+    // 家人心事: whether family members have stories of their own (Stories app), and whether they
+    // bring them up in the chat by themselves or only when the player asks. Written here only:
+    // ui/phone/saved/stories.cfg {enabled, proactive}; the reply service (lib/stories.js) reads
+    // it before every reply. Both default to on, as before the setting existed.
+    var heartSettings = { enabled: true, proactive: true };
+
+    function loadHeartSettingsCfg() {
+        return cfgValue('ui/phone/saved', 'stories').then(function (v) {
+            if (v && typeof v === 'object') heartSettings = { enabled: v.enabled !== false, proactive: v.proactive !== false };
+            return heartSettings;
+        });
+    }
+
+    function saveHeartSettings() {
+        return call('uimod.cfg_save', { mod_id: SMS_MOD, section: 'ui/phone/saved', key: 'stories', value: JSON.stringify(heartSettings) });
+    }
+
+    function loadHeartSettings() {
+        return loadHeartSettingsCfg().then(function (s) { return { heart: s }; });
+    }
+
+    function renderHeartSettings() {
+        var s = heartSettings;
+        var wrap = node('div');
+        wrap.appendChild(subHeader('heartset'));
+        var main = card();
+        main.appendChild(settingsSwitch(L('心事'), s.enabled, true, function (v) {
+            heartSettings.enabled = v;
+            soft(saveHeartSettings());
+        }, true));
+        main.appendChild(node('div', 'ai-hint', L('开启后，家人会有自己的心事：一个目标、一个秘密、一个麻烦或者给你的惊喜，在接下来几天的聊天里慢慢展开。关掉后家人不再有新的心事，正在进行的心事会停在原处、不会过期，重新打开后接着往下走。')));
+        wrap.appendChild(main);
+        var talk = card();
+        talk.appendChild(settingsSwitch(L('主动提起'), s.enabled && s.proactive, s.enabled, function (v) {
+            heartSettings.proactive = v;
+            soft(saveHeartSettings());
+        }, true));
+        talk.appendChild(node('div', 'ai-hint', L('开启时，家人会在聊天里自己流露心事，偶尔会把话题带过去。关掉后家人只聊你在聊的事，心事藏在心里，只有你问起「最近怎么了」「有什么心事」时才会说；没人问的心事过期了也不会怪你。')));
+        wrap.appendChild(talk);
         return wrap;
     }
 
@@ -19619,7 +19692,8 @@
             language: { load: loadSettings, render: renderLanguage, title: 'Language', parent: 'settings' },
             sounds: { load: loadSettings, render: renderSounds, title: 'Sounds', parent: 'settings' },
             wallpaper: { load: loadWallpaper, render: renderWallpaper, title: 'Wallpaper', parent: 'settings' },
-            study: { load: loadStudy, render: renderStudy, title: '雅思学习', parent: 'settings' }
+            study: { load: loadStudy, render: renderStudy, title: '雅思学习', parent: 'settings' },
+            heartset: { load: loadHeartSettings, render: renderHeartSettings, title: '家人心事', parent: 'settings' }
         } });
     registerApp({ id: 'store', label: 'App Store', cls: 'ic-store', category: 'Utilities', system: true, version: '1.0',
         glyph: storeGlyph, desc: 'Get, open and remove apps', subtitle: 'Get, open and remove apps',

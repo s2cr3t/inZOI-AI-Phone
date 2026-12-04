@@ -819,11 +819,16 @@
         return c;
     }
 
+    // Why the stories are off: the player's switch in Settings > 家人心事, or the service's config.
+    function stOffText(board) {
+        return board.off === 'phone' ? L('心事在手机的「设置 > 家人心事」里关掉了。重新打开后，进行中的心事会接着往下走。') : '心事在 AI 手机服务的设置里关掉了。';
+    }
+
     function renderStoryKeep(data) {
         var wrap = node('div');
         wrap.appendChild(subHeader('stkeep', '纪念与信任'));
         var why = !data.board ? 'AI 手机服务还没有写出心事。打开 AI 页面确认服务在运行，然后和家人聊几句。'
-            : data.board.enabled === false ? '心事在 AI 手机服务的设置里关掉了。'
+            : data.board.enabled === false ? stOffText(data.board)
             : data.board.rewards === false ? '心事的奖励在 AI 手机服务的设置里关掉了。' : '';
         if (why) {
             var none = card();
@@ -902,7 +907,14 @@
         }
         if (data.board.enabled === false) {
             var off = card();
-            off.appendChild(node('div', 'ph-empty', '心事在 AI 手机服务的设置里关掉了。'));
+            off.appendChild(node('div', 'ph-empty', stOffText(data.board)));
+            if (data.board.off === 'phone') {
+                var go = off.appendChild(node('div', 'ph-caption', L('家人心事') + ' \u203A'));
+                onTap(go, function (e) {
+                    e.stopPropagation();
+                    open('heartset');
+                });
+            }
             wrap.appendChild(off);
             return wrap;
         }

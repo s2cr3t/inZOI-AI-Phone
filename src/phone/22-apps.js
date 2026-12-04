@@ -138,7 +138,8 @@
             language: { load: loadSettings, render: renderLanguage, title: 'Language', parent: 'settings' },
             sounds: { load: loadSettings, render: renderSounds, title: 'Sounds', parent: 'settings' },
             wallpaper: { load: loadWallpaper, render: renderWallpaper, title: 'Wallpaper', parent: 'settings' },
-            study: { load: loadStudy, render: renderStudy, title: '雅思学习', parent: 'settings' }
+            study: { load: loadStudy, render: renderStudy, title: '雅思学习', parent: 'settings' },
+            heartset: { load: loadHeartSettings, render: renderHeartSettings, title: '家人心事', parent: 'settings' }
         } });
     registerApp({ id: 'store', label: 'App Store', cls: 'ic-store', category: 'Utilities', system: true, version: '1.0',
         glyph: storeGlyph, desc: 'Get, open and remove apps', subtitle: 'Get, open and remove apps',

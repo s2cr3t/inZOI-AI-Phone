@@ -9,6 +9,10 @@
 /* html/body MUST keep 'background: transparent' and 'overflow: hidden'; never 'pointer-events: none'. */
 html, body { width: 100%; height: 100%; background: transparent; overflow: hidden;
              font-family: var(--inzoi-font-ui); font-size: 22px; }
+/* cohtml 3.1 does not break lines between CJK characters and has no word-break: without this every
+   Chinese paragraph runs past the edge of its box. overflow-wrap is supported (measured in game);
+   it is set on every element rather than left to inheritance. */
+* { overflow-wrap: anywhere; }
 button, input, select, textarea { font-family: var(--inzoi-font-ui); font-size: inherit; color: inherit; }
 
 /* The talk box: across the bottom of the screen, like an RPG dialogue. */

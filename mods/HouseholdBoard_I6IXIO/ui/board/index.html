@@ -11,6 +11,10 @@
    it breaks inzoi.view.hover() / setHover() and leaks wheel/click input to the game camera. */
 html, body { width: 100%; height: 100%; background: transparent; overflow: hidden;
              font-family: var(--inzoi-font-ui); font-size: 22px; color: #f4f4f6; }
+/* cohtml 3.1 does not break lines between CJK characters and has no word-break: without this every
+   Chinese paragraph runs past the edge of its box. overflow-wrap is supported (measured in game);
+   it is set on every element rather than left to inheritance. */
+* { overflow-wrap: anywhere; }
 button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; }
 
 #app-root { position: absolute; top: 100px; left: 100px; width: 500px; height: 680px; min-width: 460px;
