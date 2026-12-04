@@ -1,7 +1,7 @@
 {
 	"FileVersion": 3,
-	"Version": 25700,
-	"VersionName": "2.57.0",
+	"Version": 25701,
+	"VersionName": "2.57.1",
 	"FriendlyName": "Room Lights",
 	"Description": "Lights turn on in rooms where someone is home and turn off in empty rooms.",
 	"Category": "UGC",
