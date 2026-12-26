@@ -138,6 +138,7 @@
     function appRemove(id) {
         var app = appRegistry[id];
         if (!app || app.system || !appsInstalled) return;
+        recentsDrop(id);
         appsInstalled = appsInstalled.filter(function (x) { return x !== id; });
         appsRebuild();
         appsSave();

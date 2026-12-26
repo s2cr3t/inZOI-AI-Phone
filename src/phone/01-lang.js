@@ -20,6 +20,12 @@
     var LANG_TEXT = {
         // The shell: back buttons, values.
         '< Back': { zh: '< 返回' },
+        'Recent Apps': { zh: '最近使用' },
+        'Home Screen': { zh: '返回桌面' },
+        'No background apps. Open an app to keep it here.': { zh: '没有后台应用。打开应用后，会在这里保留。' },
+        'Swipe sideways to switch · Swipe a card up to close': { zh: '左右滑动切换 · 上滑卡片关闭' },
+        'Return to {app}': { zh: '返回{app}' },
+        'Close {app}': { zh: '关闭{app}' },
         'Off': { zh: '关' },
         '关': { en: 'Off' },
         'On': { zh: '开' },

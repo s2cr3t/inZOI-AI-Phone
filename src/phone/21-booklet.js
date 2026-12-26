@@ -20,7 +20,7 @@
     var bkBookId = null;
     var bkPage = 0;
     var bkAsked = {};
-    // The song playing: { file, media, watch }. bkMusicOn: the player's choice while the phone runs.
+    // The song playing: { file, media, watch, scope }. bkMusicOn: the player's choice while the phone runs.
     var bkMusic = null;
     var bkMusicOn = true;
 
@@ -240,9 +240,9 @@
     // ---------- the song ----------
     // Played like a voice message: a <video> the engine draws (in the island, or on the booklet
     // in the middle of the screen). keep() says whether it goes on: 'on', 'pause' (the phone put
-    // away) or 'stop' (the page left, the booklet closed).
+    // away) or 'stop' (the booklet closed). The phone's song stays on between apps.
     function bkPhoneKeep() {
-        if (current !== 'bookread' || bkStage) return 'stop';
+        if (bkStage) return 'stop';
         return wf.root && wf.root._minimized ? 'pause' : 'on';
     }
 
@@ -254,7 +254,7 @@
         m.setAttribute('width', '16');
         m.setAttribute('height', '16');
         m.src = 'booklet/songs/' + file + '.webm';
-        var cur = { file: file, media: m, watch: 0, paused: false, keep: keep, at: -1, still: 0, ticks: 0, nudges: 0 };
+        var cur = { file: file, media: m, watch: 0, paused: false, keep: keep, scope: host ? 'stage' : 'phone', at: -1, still: 0, ticks: 0, nudges: 0 };
         // What the player went through, in ui/phone/diag/loadlog.cfg.
         ['playing', 'pause', 'waiting', 'stalled', 'ended', 'error'].forEach(function (name) {
             m.addEventListener(name, function () {

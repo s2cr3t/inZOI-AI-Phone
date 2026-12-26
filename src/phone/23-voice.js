@@ -18,11 +18,37 @@
     var voiceStampAt = 0;
     var voiceTimer = null;
     var voiceWaiting = false;     // heard words are in the box, about to be sent
+    var voiceTarget = null;
+    var voiceWorking = false;
+    var voiceDiscard = false;    // a suspended recording must finish before another can start
+    var voiceEpoch = 0;
+    var voiceAfter = Date.now();
 
     // The box of the conversation on screen; none while the phone is put away.
     function voiceBox() {
-        if (wf.root && wf.root._minimized) return null;
+        if (recentsVisible || (current !== 'chat' && current !== 'group') || (wf.root && wf.root._minimized)) return null;
         return document.getElementById('sms-box');
+    }
+
+    function voiceContext() {
+        if (!voiceBox() || !playedId) return '';
+        var target = current === 'group' ? grpId : smsContactId;
+        return target ? String(playedId) + '|' + current + '|' + target : '';
+    }
+
+    function voiceSuspend() {
+        if (voiceWorking || voiceRec) {
+            voiceDiscard = true;
+            voiceAsk('stop');
+        }
+        voiceEpoch++;
+        voiceAfter = Date.now();
+        voiceTarget = null;
+        voiceWorking = false;
+        voiceNote('');
+        voiceRecEnd();
+        voiceStampAt = 0;
+        soft(call('uimod.cfg_save', { mod_id: SMS_MOD, section: VOICE_SECTION, key: 'box', value: JSON.stringify({ at: 0 }) }));
     }
 
     function voiceNote(text, cls) {
@@ -53,19 +79,22 @@
         return !!bar && bar.className.indexOf('err') < 0;
     }
 
-    function voiceSend() {
+    function voiceSend(target) {
         var box = voiceBox();
+        var same = target && target === voiceTarget && target.key === voiceContext();
         voiceNote('');
-        if (!box || !String(box.value || '').replace(/\s/g, '')) return;
+        voiceTarget = null;
+        if (!same || !box || !String(box.value || '').replace(/\s/g, '')) return;
         if (box.className.indexOf('sms-ginput') >= 0) sendGroup();
         else sendSms();
     }
 
-    function voiceCountdown(left) {
-        if (left <= 0) { voiceSend(); return; }
+    function voiceCountdown(left, target) {
+        if (!target || voiceTarget !== target || target.key !== voiceContext()) { voiceNote(''); return; }
+        if (left <= 0) { voiceSend(target); return; }
         voiceNote(L('Sending in {n} · press any key to edit', { n: left }), 'heard');
         voiceWaiting = true;
-        voiceTimer = setTimeout(function () { voiceTimer = null; voiceCountdown(left - 1); }, 1000);
+        voiceTimer = setTimeout(function () { voiceTimer = null; voiceCountdown(left - 1, target); }, 1000);
     }
 
     // The words go in as if typed: the box's own input handler keeps the draft, the box's height
@@ -123,8 +152,12 @@
             voiceNote(L('Working out what you said...'), 'thinking');
             return;
         }
+        if (voiceWorking || voiceDiscard) return;
         var box = voiceBox();
-        if (!box) return;
+        var context = voiceContext();
+        if (!box || !context) return;
+        voiceTarget = { key: context, at: Date.now() };
+        voiceWorking = true;
         voiceAsk('start');
         var started = voiceRec = Date.now();
         voiceHeard = false;
@@ -133,6 +166,8 @@
         setTimeout(function () {
             if (voiceRec !== started || voiceHeard) return;
             voiceRecEnd();
+            voiceWorking = false;
+            voiceTarget = null;
             voiceNote(L('Voice input is not running'), 'err');
             voiceTimer = setTimeout(function () { voiceTimer = null; voiceNote(''); }, 3000);
         }, VOICE_START_WAIT_MS);
@@ -172,36 +207,63 @@
         }
         if (!v || typeof v.seq !== 'number' || v.seq <= voiceSeq) return;
         voiceSeq = v.seq;
-        if (Date.now() - (v.at || 0) > VOICE_FRESH_MS || !voiceBox()) return;
+        if (voiceDiscard) {
+            if (v.state === 'heard' || v.state === 'error' || v.state === 'idle') voiceDiscard = false;
+            return;
+        }
+        var context = voiceContext();
+        if (Date.now() - (v.at || 0) > VOICE_FRESH_MS || (v.at || 0) < voiceAfter || !context) return;
+        if (v.state === 'listening' && voiceWorking && voiceTarget && voiceTarget.listeningSeq) {
+            voiceSuspend();
+            return;
+        }
+        if (v.state === 'listening' && !voiceWorking) {
+            voiceTarget = { key: context, at: v.at };
+            voiceWorking = true;
+        }
+        if (!voiceTarget || voiceTarget.key !== context || (v.at || 0) < voiceTarget.at) return;
         var key = v.key_en || 'the key';
         if (v.state !== 'listening' && voiceRec) voiceRecEnd();
         if (v.state === 'listening') {
+            voiceTarget.listeningSeq = v.seq;
             if (voiceRec) voiceHeard = true;
             voiceNote(voiceRec ? L('Listening... tap ■ when done') : L('Listening... release {key}', { key: key }), 'listening');
         } else if (v.state === 'thinking') voiceNote(L('Working out what you said...'), 'thinking');
         else if (v.state === 'heard' && v.text) {
-            if (voiceType(v.text)) voiceCountdown(VOICE_SEND_S);
+            voiceWorking = false;
+            if (voiceType(v.text)) voiceCountdown(VOICE_SEND_S, voiceTarget);
         } else if (v.state === 'error') {
+            voiceWorking = false;
+            voiceTarget = null;
             voiceNote(L(VOICE_ERRORS[v.why] || 'Voice input did not work'), 'err');
             voiceTimer = setTimeout(function () { voiceTimer = null; voiceNote(''); }, 3000);
-        } else voiceNote('');
+        } else {
+            voiceWorking = false;
+            voiceTarget = null;
+            voiceNote('');
+        }
     }
 
     function voicePoll() {
         var open = !!voiceBox();
         setTimeout(voicePoll, !open ? VOICE_IDLE_POLL_MS : (voiceRec || voiceNoteShown() ? VOICE_BUSY_POLL_MS : VOICE_POLL_MS));
         // Left the conversation (or put the phone away) while recording: the recording stops.
-        if (voiceRec && (!open || Date.now() - voiceRec > VOICE_REC_MAX_MS)) {
-            if (!open) voiceAsk('stop');
+        if (voiceTarget && voiceTarget.key !== voiceContext()) voiceSuspend();
+        if (voiceRec && Date.now() - voiceRec > VOICE_REC_MAX_MS) {
             voiceRecEnd();
         }
-        if (!open) return;
-        voiceSyncField();
-        if (Date.now() - voiceStampAt > VOICE_STAMP_MS) {
+        if (!open && !voiceDiscard) return;
+        if (open) voiceSyncField();
+        if (open && Date.now() - voiceStampAt > VOICE_STAMP_MS) {
             voiceStampAt = Date.now();
             soft(call('uimod.cfg_save', { mod_id: SMS_MOD, section: VOICE_SECTION, key: 'box', value: JSON.stringify({ at: voiceStampAt }) }));
         }
-        cfgValue(VOICE_SECTION, 'state').then(voiceShow, function () {});
+        var epoch = voiceEpoch;
+        var context = voiceContext();
+        cfgValue(VOICE_SECTION, 'state').then(function (v) {
+            if (epoch !== voiceEpoch || context !== voiceContext()) return;
+            voiceShow(v);
+        }, function () {});
     }
     setTimeout(voicePoll, 5000);
 

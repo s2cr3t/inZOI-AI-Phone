@@ -1211,7 +1211,7 @@
     // A request left this many game days lapses (lib/company.js LAPSE_DAYS).
     var OA_MG_LAPSE = 2;
     var oaCompany = {};
-    var oaMgmt = { v: 1, byId: {}, seen: {}, pay: {}, offers: {}, fire: {} };
+    var oaMgmt = { v: 1, byId: {}, seen: {}, pay: {}, offers: {}, fire: {}, withdraw: {}, deposit: {} };
     var oaMgTab = 'overview';
     // The executive's colours, set on the element: the light theme's card background would win over a class.
     var OA_EXEC_BG = 'linear-gradient(135deg, #141E36, #2A3F78)';
@@ -1249,6 +1249,8 @@
             hiring: r && r.hiring && typeof r.hiring === 'object' ? r.hiring : null,
             offers: r && r.offers && typeof r.offers === 'object' ? r.offers : {},
             fire: r && r.fire && typeof r.fire === 'object' ? r.fire : {},
+            withdraw: r && r.withdraw && typeof r.withdraw === 'object' ? r.withdraw : {},
+            deposit: r && r.deposit && typeof r.deposit === 'object' ? r.deposit : {},
             secretary: r && r.secretary && typeof r.secretary === 'object' ? r.secretary : null };
         if (r && r.planOpen && typeof r.planOpen === 'object') oaMgmt.planOpen = r.planOpen;
     }
@@ -2242,9 +2244,12 @@
         payroll: { mark: '薪', color: '#FF9F0A', label: '工资' },
         project: { mark: '项', color: '#5E5CE6', label: '项目回款' },
         bonus: { mark: '奖', color: '#BF5AF2', label: '超额奖金' },
+        withdraw: { mark: '提', color: '#FF9F0A', label: '提现到家庭资金' },
+        deposit: { mark: '注', color: '#30D158', label: '家庭资金注资' },
+        refund: { mark: '退', color: '#64D2FF', label: '提现退回' },
         correction: { mark: '正', color: '#FF453A', label: '更正' }
     };
-    var OA_FIN_ORDER = ['revenue', 'project', 'bonus', 'start', 'payroll', 'correction'];
+    var OA_FIN_ORDER = ['revenue', 'project', 'bonus', 'start', 'deposit', 'payroll', 'withdraw', 'refund', 'correction'];
     var oaFinRange = 'week';
     var oaFinFilter = 'all';
     var oaFinOpen = {};
@@ -2282,6 +2287,103 @@
         return seg;
     }
 
+    var oaWithdrawTyped = {};
+    var oaDepositTyped = {};
+    var oaWithdrawArm = null;
+    var oaWithdrawView = null;
+    var oaWithdrawSaving = false;
+
+    function oaWithdrawBusy(run) {
+        return oaWithdrawSaving || ['withdraw', 'deposit'].some(function (kind) {
+            var mine = oaMgmt[kind][run.companyId];
+            var result = run[kind];
+            return (mine && !(result && Number(result.at) >= Number(mine.at))) ||
+                (result && (result.state === 'applying' || result.state === 'uncertain'));
+        });
+    }
+
+    function oaWithdrawCard(run, desk) {
+        return oaTransferCard(run, desk, false);
+    }
+
+    function oaDepositCard(run, desk) {
+        return oaTransferCard(run, desk, true);
+    }
+
+    function oaTransferCard(run, desk, deposit) {
+        var kind = deposit ? 'deposit' : 'withdraw';
+        var action = deposit ? '注资' : '提现';
+        var typedValues = deposit ? oaDepositTyped : oaWithdrawTyped;
+        var inputId = 'oa-' + kind + '-amount';
+        oaWithdrawView = { run: run, manager: String(desk.memberId) };
+        var c = card(deposit ? '向公司注资' : '提取公司现金');
+        c.appendChild(node('div', 'oa-pay-effect', deposit ? '从这位管理者的游戏家庭资金扣款，转入公司账户，用于公司经营和发工资。' :
+            '从公司账户转入这位管理者的家庭资金，可在游戏里实际使用。提现后仍需留足发工资的钱。'));
+        var result = run[kind];
+        if (result) c.appendChild(node('div', 'oa-pay-cost' + (result.state === 'failed' || result.state === 'uncertain' ? ' down' : ''), result.text));
+        if (oaWithdrawBusy(run)) {
+            c.appendChild(node('div', 'oa-pay-effect', '资金转账正在处理或待核对，请勿重复提交。'));
+            return c;
+        }
+        var row = c.appendChild(node('div', 'oa-wage-row'));
+        row.appendChild(node('span', 'oa-wage-label', '金额'));
+        var input = row.appendChild(node('input', 'oa-wage-input'));
+        input.id = inputId;
+        applyUiFont(input);
+        input.setAttribute('inputmode', 'numeric');
+        input.setAttribute('maxlength', '10');
+        input.setAttribute('placeholder', '输入' + action + '金额');
+        input.setAttribute('aria-label', action + '金额');
+        input.value = typedValues[run.companyId] || '';
+        input.addEventListener('input', function () { typedValues[oaWithdrawView.run.companyId] = input.value; });
+        var armed = oaWithdrawArm && oaWithdrawArm.kind === kind && oaWithdrawArm.companyId === run.companyId && oaWithdrawArm.manager === String(desk.memberId);
+        if (armed) c.appendChild(node('div', 'oa-pay-effect', '确定将 ' + oaYuan(oaWithdrawArm.amount) + (deposit ? ' 从家庭资金转入公司账户吗？' : ' 转入家庭资金吗？')));
+        var acts = c.appendChild(node('div', 'oa-ap-actions'));
+        if (armed) {
+            var back = acts.appendChild(node('div', 'oa-ap-btn', '取消'));
+            onTap(back, function (e) { e.stopPropagation(); oaWithdrawArm = null; refresh(); });
+        }
+        var go = acts.appendChild(node('div', 'oa-ap-btn primary' + (deposit || run.cash > 0 ? '' : ' off'), armed ? '确认' + action : action));
+        go.setAttribute('aria-disabled', deposit || run.cash > 0 ? 'false' : 'true');
+        onTap(go, function (e) {
+            e.stopPropagation();
+            var v = oaWithdrawView;
+            if (!v || oaWithdrawBusy(v.run) || (!deposit && !(v.run.cash > 0))) return;
+            var box = document.getElementById(inputId) || input;
+            var typed = String(box.value || '').trim();
+            var amount = Number(typed);
+            if (!/^\d+$/.test(typed) || amount < 1 || amount > 2147483647 || (!deposit && amount > v.run.cash)) {
+                setNote(deposit ? '请输入正整数注资金额，单次最多 2,147,483,647。' : '请输入不超过公司余额的正整数金额，单次最多 2,147,483,647。', true);
+                return;
+            }
+            var cid = v.run.companyId;
+            typedValues[cid] = typed;
+            if (!oaWithdrawArm || oaWithdrawArm.kind !== kind || oaWithdrawArm.companyId !== cid || oaWithdrawArm.manager !== v.manager || oaWithdrawArm.amount !== amount) {
+                oaWithdrawArm = { kind: kind, companyId: cid, manager: v.manager, amount: amount };
+                refresh();
+                return;
+            }
+            var previous = oaMgmt[kind][cid];
+            var request = { at: Math.max(Date.now(), (previous && Number(previous.at) || 0) + 1, (v.run[kind] && Number(v.run[kind].at) || 0) + 1), manager: v.manager, amount: amount };
+            oaMgmt[kind][cid] = request;
+            oaWithdrawSaving = true;
+            oaWithdrawArm = null;
+            oaMgSave().then(function () {
+                oaWithdrawSaving = false;
+                delete typedValues[cid];
+                refresh();
+            }, function () {
+                oaWithdrawSaving = false;
+                if (oaMgmt[kind][cid] === request) {
+                    if (previous) oaMgmt[kind][cid] = previous; else delete oaMgmt[kind][cid];
+                }
+                setNote(action + '请求没保存上，再试一次。', true);
+                refresh();
+            });
+        });
+        return c;
+    }
+
     function renderOaFinance(data) {
         var wrap = node('div', 'oa-screen');
         wrap.appendChild(subHeader('oaFinance'));
@@ -2298,6 +2400,8 @@
         hero.appendChild(node('div', 'oa-fin-since', [typeof run.lastDay === 'number' ? '截至第 ' + run.lastDay + ' 天' : '',
             first && typeof first.day === 'number' ? '第 ' + first.day + ' 天开始记账' : ''].filter(Boolean).join(' · ')));
         wrap.appendChild(hero);
+        wrap.appendChild(oaWithdrawCard(run, desk));
+        wrap.appendChild(oaDepositCard(run, desk));
 
         // The period: totals by kind.
         var sum = card('收支汇总');

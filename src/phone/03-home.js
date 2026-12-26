@@ -570,9 +570,9 @@
         if (on) wf.content.classList.add('home-open');
         else wf.content.classList.remove('home-open');
         if (on) wf.content.scrollTop = 0;
-        // Nothing to swipe home from on the home screen; the dock there keeps all its clicks.
+        // The indicator opens recent apps even from the home screen.
         var grab = document.getElementById('ph-home-grab');
-        if (grab) grab.style.display = on ? 'none' : '';
+        if (grab) grab.style.display = '';
     }
 
     // Called each time the home view is put on screen (rendered or taken from the cache).
@@ -769,13 +769,13 @@
     // ------------------------------------------------------------------
     // Swipe up from the home indicator, as on the iPhone
     // ------------------------------------------------------------------
-    // Pressing on the bar at the bottom of the phone and dragging up lifts the open page: the
-    // window (pinned header and content) shrinks and follows the pointer. Let go high enough, or
-    // with a flick, and the page closes into its home icon, the close animation starting from
-    // where the window was let go (homeLift, used by applyFrame); otherwise it springs back.
+    // Swipe up and release to go home; pause while lifted to open recent apps.
+    // A sideways swipe on the bottom bar switches apps. In recent apps, swiping up goes home.
+    // A short or cancelled drag springs the page back without navigating.
     var SWIPE_START_PX = 6;
-    var SWIPE_HOME_SHARE = 0.18;     // of the window's height
-    var SWIPE_HOME_MIN_PX = 60;
+    var SWIPE_TRIGGER_PX = 48;
+    var SWIPE_HOLD_MS = 300;
+    var SWIPE_STILL_PX = 3;
     var SWIPE_FLICK_PX_MS = 0.5;
     var SWIPE_FULL_SHARE = 0.55;     // drag that brings the window to its smallest
     var SWIPE_MIN_SCALE = 0.62;
@@ -785,11 +785,9 @@
     var SWIPE_SHADOW = '0 12px 36px rgba(0, 0, 0, 0.35)';
     var swipeDrag = null;
     var swipeBack = null;
-    // The window frame a swipe let go at: { s, x, y } in the window's own space, read once by
-    // the close transition that follows.
-    var homeLift = null;
-    var homeLiftAt = 0;
-    var closeLift = null;
+    // The close transition consumes the exact frame the player released.
+    var homeLift = null, homeLiftAt = 0, closeLift = null;
+    var swipeHomeBackdrop = null;
 
     function swipeZone() {
         var root = wf.root;
@@ -804,7 +802,7 @@
     }
 
     function swipeAllowed() {
-        return current !== 'home' && !playedYoung && !transition && !homeLift &&
+        return !playedYoung && !transition && !homeLift && !recentsAnimating &&
             !dcCurtain && !txCurtain && !mmCurtain && !flCurtain && !nwCurtain && !oaCurtain &&
             !(wf.root && wf.root._minimized) && wf.content.style.display !== 'none';
     }
@@ -827,6 +825,49 @@
         return { s: s, x: cx - s * win.w / 2, y: cy - s * win.h / 2, r: lerp(0, SWIPE_RADIUS, k) / s };
     }
 
+    // Reuse the transition stage for a read-only copy of the actual desktop below the lift.
+    function swipeBackdropShow(win) {
+        if (current === 'home') return;
+        var cached = viewCache.home;
+        var originals = cached && cached.nodes && cached.nodes.length ? cached.nodes : homeView ? [homeView.wrap] : [];
+        if (!originals.length) return;
+        var s = ensureStage();
+        clear(s.page);
+        s.page.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;display:flex;flex-direction:column;padding:0 16px 8px;box-sizing:border-box;overflow:hidden;pointer-events:none;';
+        originals.forEach(function (n) {
+            var copy = n.cloneNode(true);
+            stripIds(copy, []); stopMotion(copy);
+            copy.setAttribute('aria-hidden', 'true');
+            var fields = copy.querySelectorAll('button,input,textarea,select,a,[tabindex]');
+            for (var i = 0; i < fields.length; i++) fields[i].setAttribute('tabindex', '-1');
+            s.page.appendChild(copy);
+        });
+        s.box.style.left = wf.content.offsetLeft + 'px';
+        s.box.style.top = (wf.content.offsetTop - win.headH) + 'px';
+        s.box.style.width = win.w + 'px'; s.box.style.height = win.h + 'px';
+        s.box.style.zIndex = '0'; s.box.style.display = 'block'; s.dim.style.display = 'none';
+        setOrigin(s.page, '0 0');
+        swipeHomeBackdrop = { stage: s, icon: launchRects[current] || launchRects[iconAppFor(current)] ||
+            { x: win.w / 2 - 31, y: win.h * 0.72, w: 62, h: 62 }, scale: HOME_ZOOM, opacity: 0.55 };
+    }
+
+    function swipeBackdropPaint(f) {
+        var b = swipeHomeBackdrop;
+        if (!b) return;
+        var p = clamp01((1 - f.s) / (1 - SWIPE_MIN_SCALE));
+        b.scale = lerp(HOME_ZOOM, 1, p); b.opacity = lerp(0.55, 1, p);
+        setTransform(b.stage.page, zoomAbout(b.icon, b.scale));
+        b.stage.page.style.opacity = String(b.opacity);
+    }
+
+    function swipeBackdropClear() {
+        if (!swipeHomeBackdrop) return;
+        var s = swipeHomeBackdrop.stage;
+        swipeHomeBackdrop = null;
+        clear(s.page);
+        hideStage();
+    }
+
     function swipePaint(win, f) {
         var content = wf.content;
         var t = 'translate(' + f.x + 'px, ' + f.y + 'px) scale(' + f.s + ')';
@@ -841,6 +882,7 @@
         } else {
             content.style.borderRadius = r;
         }
+        swipeBackdropPaint(f);
     }
 
     // The page is see-through onto the phone's wallpaper. While it is lifted it carries its own
@@ -848,6 +890,7 @@
     // into it.
     function swipeDress(win) {
         var content = wf.content;
+        swipeBackdropShow(win);
         if (appOfScreen(current) === 'dreamcar') {
             content.style.backgroundColor = '#0b0b0d';
             if (win.headH) el.head.style.backgroundColor = '#0b0b0d';
@@ -861,62 +904,102 @@
     function swipeClear() {
         clearAnimStyles(wf.content);
         clearAnimStyles(el.head);
+        swipeBackdropClear();
     }
 
     function swipeStart(e) {
         if (e.button || !swipeAllowed()) return;
+        if (swipeDrag) swipeEnd(true);
         if (swipeBack) { swipeBack.dead = true; swipeBack = null; swipeClear(); }
         if (e.preventDefault) e.preventDefault();
         if (e.stopPropagation) e.stopPropagation();
         var win = swipeWindow();
         if (!win.w || !win.h) return;
-        swipeDrag = { y: e.clientY, up: 0, win: win, moved: false, press: pressStart(e),
+        swipeDrag = { x: e.clientX, y: e.clientY, dx: 0, up: 0, axis: '', holdTimer: null,
+            win: win, moved: false, recents: recentsVisible, press: pressStart(e),
             samples: [{ y: e.clientY, t: Date.now() }] };
+    }
+
+    function swipeHoldClear(d) {
+        if (d.holdTimer !== null) clearTimeout(d.holdTimer);
+        d.holdTimer = null;
+    }
+
+    function swipeHold(d, x, y) {
+        if (d.recents || d.axis !== 'y' || d.up < SWIPE_TRIGGER_PX) { swipeHoldClear(d); return; }
+        if (d.holdTimer !== null && Math.abs(x - d.holdX) <= SWIPE_STILL_PX && Math.abs(y - d.holdY) <= SWIPE_STILL_PX) return;
+        swipeHoldClear(d);
+        d.holdX = x; d.holdY = y;
+        d.holdTimer = setTimeout(function () {
+            d.holdTimer = null;
+            if (swipeDrag !== d || !swipeAllowed() || recentsVisible) return;
+            swipeDrag = null;
+            recentsShow(true, { win: d.win, frame: swipeFrame(d.win, d.up) });
+        }, SWIPE_HOLD_MS);
     }
 
     document.addEventListener('mousemove', function (e) {
         var d = swipeDrag;
         if (!d) return;
         if (pressLost(e, d.press)) {
-            swipeEnd();
+            swipeEnd(true);
             return;
         }
+        var dx = e.clientX - d.x;
         var up = d.y - e.clientY;
         if (!d.moved) {
-            if (up < SWIPE_START_PX) return;
+            if (Math.max(Math.abs(dx), Math.abs(up)) < SWIPE_START_PX) return;
             if (!swipeAllowed()) { swipeDrag = null; return; }
             d.moved = true;
+            d.axis = Math.abs(dx) > Math.abs(up) ? 'x' : 'y';
+            if (d.axis === 'x') d.switching = recentsSwitchStart();
             // A field being typed into must not ride the window, nor keep the keyboard.
             releaseTextFocus(el.screen, false);
-            swipeDress(d.win);
+            if (d.axis === 'y' && !d.recents) swipeDress(d.win);
         }
+        d.dx = dx;
         d.up = up;
-        swipePaint(d.win, swipeFrame(d.win, up));
+        if (d.switching) recentsSwitchMove(dx);
+        if (d.axis === 'y' && !d.recents) swipePaint(d.win, swipeFrame(d.win, up));
         d.samples.push({ y: e.clientY, t: Date.now() });
         if (d.samples.length > 6) d.samples.shift();
+        swipeHold(d, e.clientX, e.clientY);
     });
 
-    function swipeEnd() {
+    function swipeEnd(cancel) {
         var d = swipeDrag;
         if (!d) return;
         swipeDrag = null;
-        if (!d.moved) return;
+        swipeHoldClear(d);
+        if (d.axis === 'x') {
+            if (d.switching) recentsSwitchEnd(d.dx, !cancel && Math.abs(d.dx) >= SWIPE_TRIGGER_PX && swipeAllowed());
+            return;
+        }
+        if (cancel) {
+            if (d.moved && d.axis === 'y' && !d.recents) swipeSettle(d.win, swipeFrame(d.win, d.up));
+            return;
+        }
+        if (!d.moved) { recentsHome(); return; }
         var first = d.samples[0];
         var last = d.samples[d.samples.length - 1];
         var dt = last.t - first.t;
         var v = dt > 0 ? (first.y - last.y) / dt : 0;
-        var far = d.up >= Math.max(SWIPE_HOME_MIN_PX, d.win.h * SWIPE_HOME_SHARE);
+        var far = d.up >= SWIPE_TRIGGER_PX;
         var flick = v >= SWIPE_FLICK_PX_MS && d.up > SWIPE_START_PX * 3;
-        if ((far || flick) && v > -SWIPE_FLICK_PX_MS && swipeAllowed()) {
-            homeLift = swipeFrame(d.win, d.up);
-            homeLiftAt = Date.now();
-            open('home');
-            // Going home may wait for the home screen's data; it may also not happen at all
-            // (another page took over). The lifted window then settles back.
+        if ((far || flick) && swipeAllowed()) {
+            if (!d.recents && current !== 'home') {
+                homeLift = swipeFrame(d.win, d.up);
+                if (swipeHomeBackdrop) {
+                    homeLift.homeScale = swipeHomeBackdrop.scale;
+                    homeLift.homeOpacity = swipeHomeBackdrop.opacity;
+                }
+                homeLiftAt = Date.now();
+            } else swipeClear();
+            recentsHome();
             swipeWaitHome(d.win);
             return;
         }
-        swipeSettle(d.win, swipeFrame(d.win, d.up));
+        if (!d.recents) swipeSettle(d.win, swipeFrame(d.win, d.up));
     }
 
     function swipeWaitHome(win) {
@@ -950,8 +1033,7 @@
         nextFrame(step);
     }
 
-    // The close transition takes the lifted window over on the same frame: the page is copied out
-    // of #content and drawn at the lift, so the header and #content go back to rest here.
+    // Live styles are cleared in the same turn that the outgoing stage takes over this frame.
     function takeHomeLift() {
         var f = homeLift;
         homeLift = null;
@@ -959,10 +1041,10 @@
         return f;
     }
 
-    document.addEventListener('mouseup', swipeEnd);
+    document.addEventListener('mouseup', function () { swipeEnd(false); });
     document.addEventListener('mouseout', function (e) {
-        if (swipeDrag && leftPhone(e)) swipeEnd();
+        if (swipeDrag && outsidePhone(e.clientX, e.clientY)) swipeEnd(true);
     });
-    window.addEventListener('blur', swipeEnd);
+    window.addEventListener('blur', function () { swipeEnd(true); });
     swipeZone();
 

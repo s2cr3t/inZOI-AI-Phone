@@ -84,6 +84,52 @@ button, input, select, textarea { font-family: var(--inzoi-font-ui); font-size: 
                   display: flex; align-items: center; justify-content: center; }
 #app-root .ph-stage-icon .ph-stage-glyph .ph-glyph { margin: 0; }
 
+/* ---------- recent apps (positions and motion are set by app.js) ---------- */
+.ph-recents { position: absolute; z-index: 20; top: 54px; left: 0; right: 0; bottom: 22px;
+              display: flex; flex-direction: column; overflow: hidden; color: #ffffff;
+              background: rgba(14, 18, 28, 0.58);
+              background-image: linear-gradient(180deg, rgba(8, 12, 22, 0.08) 0%, rgba(8, 12, 22, 0.24) 100%);
+              user-select: none; -webkit-user-select: none; }
+.ph-recents-top { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
+                  height: 58px; padding: 4px 20px 8px; font-size: 19px; font-weight: bold; color: #ffffff; }
+.ph-recents-home { flex-shrink: 0; min-height: 36px; margin-left: 12px; padding: 7px 13px;
+                   border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 18px;
+                   background: rgba(255, 255, 255, 0.12); color: #ffffff; font-size: 13px; font-weight: normal;
+                   line-height: 20px; cursor: pointer; }
+.ph-recents-home:hover, .ph-recent-close:hover { background: rgba(255, 255, 255, 0.24); }
+.ph-recents-home:active, .ph-recent-close:active { background: rgba(255, 255, 255, 0.32); }
+.ph-recents-home:focus, .ph-recent-close:focus { outline: 2px solid #ffffff; outline-offset: 2px; }
+.ph-recents-deck { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.ph-recent-card { position: absolute; left: 0; top: 0; overflow: visible; cursor: pointer;
+                  transform-origin: 50% 50%; -webkit-transform-origin: 50% 50%; }
+.ph-recent-label { position: absolute; top: 0; left: 6px; right: 46px; height: 36px;
+                   display: flex; align-items: center; overflow: hidden; color: #ffffff; }
+.ph-recent-label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+                          font-size: 15px; line-height: 22px; font-weight: bold; color: #ffffff;
+                          text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45); }
+#app-root .ph-recent-label .ph-icon { flex-shrink: 0; width: 32px; height: 32px; margin: 0 10px 0 0;
+                                     border-radius: 8px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
+#app-root .ph-recent-label .ph-glyph { width: 20px; height: 20px; margin: 6px auto 0; }
+.ph-recent-preview { position: absolute; left: 0; top: 46px; right: 0; bottom: 0; overflow: hidden;
+                     border-radius: 27px; background: #16181f;
+                     box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16), 0 9px 24px rgba(0, 0, 0, 0.32); }
+.ph-recent-snapshot { position: absolute; left: 0; top: 0; overflow: hidden; color: #f5f5f7;
+                      transform-origin: 0 0; -webkit-transform-origin: 0 0; pointer-events: none; }
+.ph-recent-snapshot * { pointer-events: none; }
+.ph-recent-close { position: absolute; z-index: 2; top: -2px; right: 0; width: 40px; height: 40px;
+                   border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 20px;
+                   background: rgba(32, 37, 49, 0.78); color: #ffffff; font-size: 24px;
+                   font-weight: normal; line-height: 36px; text-align: center; cursor: pointer; pointer-events: auto; }
+.ph-recents-hint { flex-shrink: 0; padding: 13px 16px 16px; color: rgba(255, 255, 255, 0.88);
+                   font-size: 12px; line-height: 18px; text-align: center; }
+.ph-recents-empty { position: absolute; left: 20px; right: 20px; top: 0; bottom: 0;
+                    display: flex; align-items: center; justify-content: center;
+                    color: rgba(255, 255, 255, 0.88); font-size: 16px; line-height: 24px; text-align: center; }
+#app-root.theme-light .ph-recent-preview { background: #f2f2f7; }
+#app-root.theme-light .ph-recent-snapshot { color: #1c1c1e; }
+#app-root.recents-open #ph-home-grab, body.recents-open #ph-home-grab { z-index: 21; }
+#app-root.recents-open #content, #app-root.recents-open #ph-fixed-head { visibility: hidden; pointer-events: none; }
+
 /* ---------- shared pieces ---------- */
 .ph-card { margin-top: 12px; padding: 14px; border-radius: 16px; background: #1c1c1e; border: none; }
 .ph-card-label { font-size: 12px; font-weight: bold; letter-spacing: 1px; color: #8e8e93; }

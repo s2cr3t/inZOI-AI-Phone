@@ -353,7 +353,7 @@
         };
     }
 
-    // Frame f of the close animation, eased in from a swipe's lift at p = 0.
+    // Interpolate directly from the released frame to the icon, without first growing full size.
     function liftedFrame(lift, f, p) {
         var s = lerp(lift.s, f.s, p);
         var x = lerp(lift.x, f.x, p);
@@ -427,9 +427,7 @@
             setTransform(page, zoomAbout(tr.icon, lerp(1, HOME_ZOOM, p)));
             page.style.opacity = '1';
         } else if (tr.kind === 'close') {
-            f = cardFrame(icon, W, H, 1 - p);
-            // A swipe home: the page sets off from where the window was let go.
-            if (tr.lift) f = liftedFrame(tr.lift, f, p);
+            f = tr.lift ? liftedFrame(tr.lift, cardFrame(icon, W, H, 0), p) : cardFrame(icon, W, H, 1 - p);
             setTransform(page, f.transform);
             if (tr.wall) {
                 paintWallpaper(page, tr.wallLeft, tr.wallTop,
@@ -440,8 +438,8 @@
             // No stand-in on close: the real home icon is already there. Drawing another one
             // on top of it is the second icon that stayed behind after going home.
             // The home screen is there in full from the first frame and settles from the zoom.
-            setTransform(content, zoomAbout(tr.icon, lerp(HOME_ZOOM, 1, p)));
-            content.style.opacity = '1';
+            setTransform(content, zoomAbout(tr.icon, lerp(tr.lift && tr.lift.homeScale || HOME_ZOOM, 1, p)));
+            content.style.opacity = String(tr.lift && tr.lift.homeOpacity !== undefined ? lerp(tr.lift.homeOpacity, 1, clamp01(p)) : 1);
         } else if (tr.kind === 'push') {
             x = lerp(W, 0, p);
             windowTransform(tr, 'translate(' + x + 'px, 0px)');
@@ -512,6 +510,7 @@
             if (headIn) el.head.style.boxShadow = PUSH_SHADOW;
         }
         if (kind === 'pop') s.page.style.boxShadow = PUSH_SHADOW;
+        if (kind === 'close' && closeLift) s.page.style.boxShadow = SWIPE_SHADOW;
         var rootEl = document.getElementById('app-root');
         // The bar is root chrome rather than a child of #content now; it still rides the slide.
         var bar = (kind === 'push' || kind === 'pop') && rootEl ? rootEl.querySelector('.ph-home') : null;

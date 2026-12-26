@@ -29,6 +29,10 @@
 --     changed; detail sim_<simulated>_force_<forced>_state_<EntityState>_<city>
 --   "HouseholdJournal.career", content "<seq>:w:<company entity>"   wake a newly hired
 --     resident-family character into the simulation used by the game's work schedule.
+--   "HouseholdJournal.career", content "<seq>:m:<amount>/<household>"   withdraw company cash
+--     to this character's household; credited_<amount>_<before>_<after>, refused_*, or uncertain_*.
+--   "HouseholdJournal.career", content "<seq>:d:<amount>/<household>"   fund the company from
+--     this character's household; debited_<amount>_<before>_<after>, refused_*, or uncertain_*.
 -- Result, printed to the Lua log the bridge tails:
 --   [HouseholdJournal] C <boot>,<seq>,<ok|fail>,<actor>,<op>,<detail>
 --   detail: left_<reason> | refused_<reason> | no_manager | error_...
@@ -46,6 +50,8 @@ local REASONS = { "Voluntary", "VoluntaryLeave", "Resign", "Resignation", "Quit"
 
 local boot = tostring(os.time()) .. tostring(math.random(100, 999))
 local reasonsShown = false
+-- Money is never retried under a new sequence; duplicate deliveries replay the original answer.
+local moneyResults = {}
 
 local function token(v)
     if v == nil then return "" end
@@ -75,6 +81,68 @@ end
 
 local function result(seq, ok, actor, op, detail)
     print(TAG .. "C " .. table.concat({ boot, token(seq), ok and "ok" or "fail", token(actor), token(op), token(detail) }, ","))
+end
+
+local function householdMoney(cur, key)
+    local reads = {
+        function() return cur.CurrencyMap:Find("mew") end,
+        function() return cur:GetCurrencyMap():Find("mew") end,
+        function() return cur:GetCurrencyAmount("mew", key) end,
+        function() return cur.CurrencyMap.mew end
+    }
+    for _, read in ipairs(reads) do
+        local ok, value = pcall(read)
+        if ok and type(value) == "number" then return value end
+    end
+end
+
+local function transferCash(owner, actor, op, arg)
+    local amountText, household = tostring(arg or ""):match("^(%d+)/(%d+)$")
+    local amount = tonumber(amountText)
+    if not amount or amount < 1 or amount > 2147483647 or amount ~= math.floor(amount) then
+        return false, "refused_bad_amount"
+    end
+    local delta = op == "d" and -amount or amount
+    local ready, cur, before, key, noBiz, reason = pcall(function()
+        local hhId = owner:GetHouseholdEntityId()
+        if idText(hhId) ~= household then return nil, "household_changed" end
+        local householdEntities = inzoi.getB2Manager("FB2EntityManager")
+        local hh = householdEntities:FindHousehold(hhId)
+        if not hh then return nil, "no_household" end
+        local c = hh:GetComponent(inzoi.EB2ComponentType.Currency)
+        if not c then return nil, "no_currency" end
+        local who = entityKey(actor)
+        local value = householdMoney(c, who)
+        if not value or value < 0 or value ~= math.floor(value) or value > 9007199254740991 - math.max(delta, 0) then
+            return nil, "bad_balance"
+        end
+        if op == "d" and value < amount then return nil, "insufficient_funds" end
+        local why = inzoi.EB1TransactionReason.Default
+        if why == nil then return nil, "no_reason" end
+        return c, value, who, entityKey(-1), why
+    end)
+    if not ready then return false, "refused_unavailable" end
+    if not cur then return false, "refused_" .. before end
+    local paid, err = pcall(function() return cur:AddCurrency(delta, reason, key, true, key, "None", noBiz, {}) end)
+    if not paid then return false, "uncertain_" .. short(err) end
+    local after = householdMoney(cur, key)
+    if after ~= before + delta then return false, "uncertain_balance" end
+    return true, string.format((op == "d" and "debited_" or "credited_") .. "%d_%d_%d", amount, before, after)
+end
+
+local function transferOnce(owner, actor, seq, op, arg)
+    local saved = moneyResults[seq]
+    if saved then
+        if saved.actor ~= actor then return result(seq, false, actor, op, "refused_duplicate_actor") end
+        if saved.op ~= op then return result(seq, false, actor, op, "uncertain_duplicate_operation") end
+        return result(seq, saved.ok, actor, op, saved.detail)
+    end
+    saved = { actor = actor, op = op, ok = false, detail = "uncertain_in_progress" }
+    moneyResults[seq] = saved
+    local ran, ok, detail = pcall(transferCash, owner, actor, op, arg)
+    saved.ok = ran and ok == true
+    saved.detail = ran and detail or "uncertain_" .. short(ok)
+    result(seq, saved.ok, actor, op, saved.detail)
 end
 
 -- The leave reason to pass, and its name for the result line.
@@ -268,12 +336,14 @@ end
 ---@param owner FB2Character
 function M.on_lua_message(self, owner, ...)
     local args = { ... }
-    if Once.repeated("CareerServer", owner, args) then return end
     for i = 1, #args do
         if args[i] == MESSAGE then
             local content = tostring(args[i + 1] or "")
             local okT, rawActor = pcall(function() return owner:GetEntityId() end)
             local actor = okT and idText(rawActor) or ""
+            local moneySeq, moneyOp, moneyArg = content:match("^(%d+):([md]):(.*)$")
+            if moneySeq then return transferOnce(owner, actor, moneySeq, moneyOp, moneyArg) end
+            if Once.repeated("CareerServer", owner, args) then return end
             local seq, op, arg = content:match("^(%d+):(%a):([%w_/]+)$")
             if not seq or not ("rqavespwx"):find(op, 1, true) then return result(seq or "", false, actor, op or "", "bad_request") end
             local ok, err

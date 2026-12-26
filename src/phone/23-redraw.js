@@ -7,6 +7,7 @@
     // pictures, scroll, focus and typed text.
     var shownScreenId = null;
     var morphOk = null;
+    var refreshSeq = 0;
 
     function canMorph() {
         if (morphOk === null) {
@@ -120,7 +121,7 @@
     }
 
     function refresh() {
-        refreshStartedAt = Date.now();
+        if (recentsVisible) return;
         if (dcCurtain && dcCurtain.phase !== 'loading') return;
         if (transition && transition.after) return;
         var pre = preloaded && preloaded.screenId === current ? preloaded : null;
@@ -129,10 +130,12 @@
         if (busy && !pre) { pending = true; return; }
         preloaded = null;
         busy = true;
-        lastRefreshAt = Date.now();
+        var requestId = ++refreshSeq;
+        var startedAt = Date.now();
+        refreshStartedAt = startedAt;
+        lastRefreshAt = startedAt;
         var screenId = current;
         var screen = screens[screenId];
-        var dcRead = appOfScreen(screenId) === 'dreamcar' || !!dcCurtain;
         var navigation = openSeq;
         refreshDropping = dropPlayedInput;
         dropPlayedInput = false;
@@ -149,12 +152,13 @@
 
         Promise.resolve()
             .then(function () {
+                if (recentsVisible || navigation !== openSeq) return null;
                 if (playedYoung) return getEnv().then(function (env) { return { young: true, env: env }; }, function () { return { young: true }; });
                 if (pre) return pre.promise;
                 return screen.load();
             })
             .then(function (data) {
-                if (dcRead && navigation !== openSeq) return;
+                if (recentsVisible || navigation !== openSeq || requestId !== refreshSeq) return;
                 if (dcCurtain && dcCurtain.phase !== 'loading') return;
                 loadFails[screenId] = 0;
                 if (data && data.young) {
@@ -219,6 +223,7 @@
                         setNote('', false);
                         noteFromLoad = false;
                     }
+                    recentsHydrate(screenId);
                     return;
                 }
                 // Same conversation, new text: keep the compose box. Rebuilding it while a word
@@ -226,6 +231,7 @@
                 if (screenId === 'group' && grpComposing && document.getElementById('sms-box')) return;
                 if (screenId === 'group' && data && data.meta && !forceDraw && patchGroup(data)) {
                     if (noteFromLoad) { setNote('', false); noteFromLoad = false; }
+                    recentsHydrate(screenId);
                     return;
                 }
                 var chatLive = screenId === 'chat' && data && data.contact && document.getElementById('sms-box');
@@ -234,6 +240,7 @@
                         setNote('', false);
                         noteFromLoad = false;
                     }
+                    recentsHydrate(screenId);
                     return;
                 }
                 if (chatLive && smsComposing) {
@@ -278,6 +285,7 @@
                     if (screenId === 'ai') aiRestore();
                     if (screenId === 'messages') gmScroll();
                 }
+                recentsHydrate(screenId);
                 dcReadyCurtain();
                 if (txCurtain) txSplashCheck(); if (mmCurtain) mmSplashCheck();
                 if (flCurtain) flSplashCheck();
@@ -288,7 +296,7 @@
                     noteFromLoad = false;
                 }
             }, function (err) {
-                if (dcRead && navigation !== openSeq) return;
+                if (recentsVisible || navigation !== openSeq || requestId !== refreshSeq) return;
                 if (screenId !== current) return;
                 var msg = errText(err);
                 loadFails[screenId] = (loadFails[screenId] || 0) + 1;
@@ -317,7 +325,8 @@
                 console.error('[HouseholdBoard/phone] ' + msg);
             })
             .then(function () {
-                lastRefreshMs = refreshStartedAt ? Date.now() - refreshStartedAt : 0;
+                if (requestId !== refreshSeq) return;
+                lastRefreshMs = Date.now() - startedAt;
                 busy = false;
                 if (pending) {
                     pending = false;
@@ -403,7 +412,109 @@
         }
     }
 
+    // Only route choices and unsent drafts belong to an app session, never live data or pending actions.
+    function recentsStateCapture(screenId) {
+        var app = appOfScreen(screenId);
+        if (screenId === 'chat') rememberSms();
+        if (screenId === 'group') rememberGroup();
+        if (screenId === 'moments') rememberMoments();
+        var s = { app: app };
+        if (app === 'texts') {
+            s.contact = smsContactId; s.thread = smsThread; s.draft = smsDraft;
+            s.window = smsWindow; s.stick = smsStick; s.scroll = smsScroll; s.persona = personaDraft;
+            s.group = { id: grpId, draft: grpDraft, reply: grpReply, mention: grpMention, stick: grpStick,
+                scroll: grpScroll, name: grpNameDraft, newName: grpNewName, newSel: grpNewSel };
+        } else if (app === 'moments') {
+            s.composer = momentsComposer; s.composeOpen = momentsComposeOpen; s.draft = momentsDraft;
+            s.post = momentsPostDraft; s.place = momentsPlaceDraft; s.photo = moPhoto;
+            s.at = momentsAt; s.comments = momentsOpenComments;
+        } else if (app === 'ai') {
+            s.draft = aiDraft;
+        } else if (app === 'oa') {
+            s.member = oaMemberId; s.staff = oaStaffId; s.candidate = oaCandId; s.tab = oaMgTab;
+            s.apply = { kind: oaApplyKind, days: oaApplyDays, reason: oaApplyReason };
+            s.pay = oaPayDraft; s.offer = oaOfferDraft; s.wages = oaWageTyped;
+            s.withdraw = oaWithdrawTyped; s.deposit = oaDepositTyped;
+            s.range = oaFinRange; s.filter = oaFinFilter; s.expanded = oaFinOpen;
+        } else if (app === 'family') {
+            s.level = homeLevel; s.edit = homeEditKey; s.draft = homeDraft;
+        } else if (app === 'school') {
+            s.member = scMemberId; s.tab = scTab; s.week = scWeek;
+        } else if (app === 'booklet') {
+            s.member = bkMemberId; s.book = bkBookId; s.page = bkPage;
+        } else if (app === 'contacts') {
+            s.contact = ctOpenId;
+        } else if (app === 'jobs') {
+            s.member = jobsMemberId;
+        } else if (app === 'freelance') {
+            s.tab = flTab; s.order = flOpenId;
+        } else if (app === 'news') {
+            s.category = nwCat; s.article = nwOpenId;
+        } else if (app === 'messages') {
+            s.message = gmOpenKey; s.scroll = gmListScroll;
+        } else if (app === 'dreamcar') {
+            s.tab = dcTab; s.filter = dcFilter; s.car = dcOpenId; s.colors = dcColor;
+        } else if (app === 'store') {
+            s.selected = storeAppId;
+        }
+        return JSON.parse(JSON.stringify(s));
+    }
+
+    function recentsStateRestore(screenId, state) {
+        if (!state || state.app !== appOfScreen(screenId)) return;
+        var s = JSON.parse(JSON.stringify(state));
+        if (s.app === 'texts') {
+            smsContactId = s.contact; smsThread = s.thread; smsDraft = s.draft;
+            smsWindow = s.window; smsStick = s.stick; smsScroll = s.scroll; personaDraft = s.persona;
+            smsFocused = false; smsRenderedKey = ''; smsShownSection = ''; smsArrived = null;
+            personaRenderedKey = '';
+            grpId = s.group.id; grpDraft = s.group.draft; grpReply = s.group.reply; grpMention = s.group.mention;
+            grpStick = s.group.stick; grpScroll = s.group.scroll; grpNameDraft = s.group.name;
+            grpNewName = s.group.newName; grpNewSel = s.group.newSel;
+            grpFocused = false; grpRenderedKey = ''; grpShownId = ''; grpPinnedUntil = 0;
+        } else if (s.app === 'moments') {
+            momentsComposer = s.composer; momentsComposeOpen = s.composeOpen; momentsDraft = s.draft;
+            momentsPostDraft = s.post; momentsPlaceDraft = s.place; moPhoto = s.photo;
+            momentsAt = s.at; momentsOpenComments = s.comments;
+            momentsFocus = null; momentsFocusPending = false; momentsRenderedKey = '';
+        } else if (s.app === 'ai') {
+            aiDraft = s.draft; aiKeyDraft = ''; aiFocus = null; aiRenderedKey = '';
+        } else if (s.app === 'oa') {
+            oaMemberId = s.member; oaStaffId = s.staff; oaCandId = s.candidate; oaMgTab = s.tab;
+            oaApplyKind = s.apply.kind; oaApplyDays = s.apply.days; oaApplyReason = s.apply.reason;
+            oaPayDraft = s.pay; oaOfferDraft = s.offer; oaWageTyped = s.wages;
+            oaWithdrawTyped = s.withdraw; oaDepositTyped = s.deposit;
+            oaFinRange = s.range; oaFinFilter = s.filter; oaFinOpen = s.expanded;
+            oaWithdrawArm = null; oaFireArm = null;
+        } else if (s.app === 'family') {
+            homeLevel = s.level; homeEditKey = s.edit; homeDraft = s.draft;
+        } else if (s.app === 'school') {
+            scMemberId = s.member; scTab = s.tab; scWeek = s.week;
+        } else if (s.app === 'booklet') {
+            bkMemberId = s.member; bkBookId = s.book; bkPage = s.page;
+        } else if (s.app === 'contacts') {
+            ctOpenId = s.contact;
+        } else if (s.app === 'jobs') {
+            jobsMemberId = s.member;
+        } else if (s.app === 'freelance') {
+            flTab = s.tab; flOpenId = s.order;
+        } else if (s.app === 'news') {
+            nwCat = s.category; nwOpenId = s.article;
+        } else if (s.app === 'messages') {
+            gmOpenKey = s.message; gmListScroll = s.scroll;
+        } else if (s.app === 'dreamcar') {
+            dcTab = s.tab; dcFilter = s.filter; dcOpenId = s.car; dcColor = s.colors;
+            dcConfirm = false;
+        } else if (s.app === 'store') {
+            storeAppId = s.selected;
+        }
+    }
+
     function open(screenId) {
+        recentSwitchOrder = null;
+        recentsPending = null;
+        recentsSkipCapture = false;
+        if (recentsVisible || recentsAnimating) recentsHide();
         if (screenId !== 'home') homeEditStop();
         var owner = appOfScreen(screenId);
         if (owner && !appInstalled(owner)) screenId = 'store';
@@ -413,7 +524,7 @@
         // the page again. A repeat that comes after that open died is a new tap.
         if (awaiting(screenId)) return;
         if (screenId === current && screenId === lastOpenId && Date.now() - lastOpenAt < OPEN_REPEAT_MS) return;
-        if (!playedYoung && (dcCurtain ||
+        if (!(screenId === 'home' && homeLift) && !playedYoung && (dcCurtain ||
             ((appOfScreen(screenId) === 'dreamcar') !== (appOfScreen(current) === 'dreamcar')))) {
             dcNavigate(screenId);
             return;
@@ -503,15 +614,16 @@
         lastOpenId = screenId;
         lastOpenAt = Date.now();
         finishTransition();
+        recentsCapture(current, screenId);
+        if (current !== screenId && (current === 'chat' || current === 'group' || appOfScreen(current) !== appOfScreen(screenId))) voiceSuspend();
         if (smsScrollRide) smsScrollRide.dead = true;
         if (emojiFoldTimer) { clearTimeout(emojiFoldTimer); emojiFoldTimer = null; }
         if (loadRetryTimer) { clearTimeout(loadRetryTimer); loadRetryTimer = null; }
         loadFails[screenId] = 0;
         var from = current;
         if (from === 'home') homeStop(true);
-        // A swipe home hands its lift to the close animation below (startTransition).
         closeLift = takeHomeLift();
-        var kind = transitionKind(from, screenId);
+        var kind = recentsOpening ? null : transitionKind(from, screenId);
         if (kind === 'launch') {
             launchRects[screenId] = iconRect(screenId);
             if (!launchRects[screenId]) kind = 'fade';
@@ -528,7 +640,6 @@
         momentsRenderedKey = '';
         aiRenderedKey = '';
         if (from === 'ai' && screenId !== 'ai') aiKeyDraft = '';
-        if (from === 'bookread' && screenId !== 'bookread') bkMusicStop('page left');
         if (screenId === 'ai' && from !== 'ai') {
             aiCopyResult = null;
             aiDraft = null;
@@ -572,6 +683,7 @@
         }
         if (screenId !== 'wallpaper') wallConfirm = '';
         if (screenId === 'wallpaper' && from !== 'wallpaper' && !wallPending) wallResult = null;
+        recentsRestorePending(screenId);
         silenceOpenChatBanner();
         openedAt = Date.now();
         var cached = takeCached(screenId);
@@ -603,6 +715,7 @@
             wf.content.scrollTop = 0;
             preloaded = pre;
         }
+        if (cached || stale) recentsHydrate(screenId);
         traceNav('open ' + screenId + ' from ' + from + ' kind ' + kind + ' via ' + (cached ? 'cache' : stale ? 'last data' : 'blank') +
             (screenId === 'home' && homeView ? ' tiles ' + homeView.tiles.length + ' pages ' + homeView.pages.length : ''));
         if (kind) startTransition(kind, ghost, from, screenId);
@@ -619,6 +732,9 @@
     // The played character changed. Rebuild the open page for that person, and keep a
     // text thread open by turning it around when you switch to the person you were writing to.
     function onPlayedChanged(prev, next) {
+        recentsClear();
+        bkMusicStop('played character changed');
+        voiceSuspend();
         dropPlayedInput = true;
         clearBannerQueue();
         viewCache = {};

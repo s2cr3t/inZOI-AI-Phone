@@ -22,7 +22,7 @@ engine runs the file as it is.
 | 01-core | requests to the game, time, game data, work schedule, DOM helpers |
 | 01-lang | the phone language (Settings > Language): L() and the Chinese / English words |
 | 02-sounds | sounds |
-| 03-home | home screen, pages, dock, swipe home |
+| 03-home | home screen, pages, dock, home indicator gestures |
 | 04-family | Family, Bonds, Stories, 纪念与信任 |
 | 05-contacts | Contacts |
 | 06-oa | OA |
@@ -43,6 +43,8 @@ engine runs the file as it is.
 | 21-booklet | 成长册 |
 | 21-school | 成绩 |
 | 22-apps | the apps of this phone |
-| 23-redraw | redrawing in place |
+| 23-quick-switch | interactive bottom-bar app switching and loading handoff |
+| 23-recents | recent app cards, session snapshots, resume and close |
+| 23-redraw | redrawing in place, app session state |
 | 23-voice | voice input in the texts (lib/voice.js) |
 | 24-banner | incoming text banner, the poll |
